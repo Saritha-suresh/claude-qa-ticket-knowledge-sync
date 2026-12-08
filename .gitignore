@@ -1,0 +1,11 @@
+__pycache__/
+.venv/
+.env
+.env.*
+demo-output/
+
+# Separate demonstration, not assessment code
+/reference-demo/
+
+dist/
+hub-data/
