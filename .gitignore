@@ -1,0 +1,14 @@
+__pycache__/
+.venv/
+.env
+.env.*
+demo-output/
+
+# Separate demonstration, not assessment code
+/reference-demo/
+
+dist/
+hub-data/
+
+# Local, non-secret live-demo profile (credentials stay in environment variables)
+live-demo.local.json

@@ -1,0 +1,56 @@
+{
+  "partial": true,
+  "scope": "demo",
+  "tickets": [
+    {
+      "key": "DEMO-1",
+      "status": "Done",
+      "work_type": "manual",
+      "title": "manual QA verification",
+      "work_completed": "Checked the sample workflow and recorded evidence.",
+      "learning": "Keep a reproducible check with the task.",
+      "environment": "Sandbox",
+      "scenario": "Demo scenario 1",
+      "test_data_ref": "SYN-QA-1",
+      "no_blocker": true
+    },
+    {
+      "key": "DEMO-2",
+      "status": "Done",
+      "work_type": "automation",
+      "title": "automation QA verification",
+      "work_completed": "Checked the sample workflow and recorded evidence.",
+      "learning": "Keep a reproducible check with the task.",
+      "environment": "Sandbox",
+      "scenario": "Demo scenario 2",
+      "test_data_ref": "SYN-QA-2",
+      "blocker": {
+        "status": "verified",
+        "system": "Gradle Doc Sync",
+        "error": "Required environment variable is missing: CONFLUENCE_URL",
+        "cause": "Launch shell did not inherit required configuration",
+        "fix": "Set the approved setting in the same PowerShell session, then rerun.",
+        "verification": "Synthetic check: local preview generated the expected document."
+      }
+    },
+    {
+      "key": "DEMO-3",
+      "status": "Done",
+      "work_type": "automation",
+      "title": "automation QA verification",
+      "work_completed": "Checked the sample workflow and recorded evidence.",
+      "learning": "Keep a reproducible check with the task.",
+      "environment": "Sandbox",
+      "scenario": "Demo scenario 3",
+      "test_data_ref": "SYN-QA-3",
+      "blocker": {
+        "status": "verified",
+        "system": "Gradle Doc Sync",
+        "error": "Required environment variable is missing: CONFLUENCE_URL",
+        "cause": "Launch shell did not inherit required configuration",
+        "fix": "Set the approved setting in the same PowerShell session, then rerun.",
+        "verification": "Synthetic check: a second ticket reproduced the fix."
+      }
+    }
+  ]
+}

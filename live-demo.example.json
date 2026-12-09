@@ -1,0 +1,9 @@
+{
+  "jql": "key in (KAN-2, KAN-3, KAN-4)",
+  "jira_web_url": "https://example.atlassian.net",
+  "confluence_web_url": "https://example.atlassian.net",
+  "space": "SPACEKEY",
+  "parent_id": "",
+  "data_dir": "demo-output/live-demo",
+  "port": 8766
+}

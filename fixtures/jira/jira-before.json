@@ -1,0 +1,46 @@
+{
+  "issues": [
+    {
+      "key": "KAN-2",
+      "fields": {
+        "summary": "Synthetic QA ticket 2",
+        "status": {
+          "name": "Done"
+        },
+        "labels": [
+          "work-automation",
+          "synthetic"
+        ],
+        "description": "Work type: automation\nScenario: Synthetic scenario 2\nEnvironment: Sandbox\nTest data: SYN-QA-2\nWork completed: Ran the synthetic check and recorded evidence.\nLearning: Keep a reproducible check with the task.\nBlocker status: verified\nSystem: Gradle Doc Sync\nError: Required environment variable is missing: CONFLUENCE_URL\nCause: Launch shell did not inherit required configuration\nFix: Set the approved setting in the same PowerShell session, then rerun.\nVerification: Synthetic check: local preview generated the expected document."
+      }
+    },
+    {
+      "key": "KAN-3",
+      "fields": {
+        "summary": "Synthetic QA ticket 3",
+        "status": {
+          "name": "Done"
+        },
+        "labels": [
+          "work-automation",
+          "synthetic"
+        ],
+        "description": "Work type: automation\nScenario: Synthetic scenario 3\nEnvironment: Sandbox\nTest data: SYN-QA-3\nWork completed: Ran the synthetic check and recorded evidence.\nLearning: Keep a reproducible check with the task.\nBlocker status: verified\nSystem: Gradle Doc Sync\nError: Required environment variable is missing: CONFLUENCE_URL\nCause: Launch shell did not inherit required configuration\nFix: Set the approved setting in the same PowerShell session, then rerun.\nVerification: Synthetic check: a second ticket reproduced the fix."
+      }
+    },
+    {
+      "key": "KAN-4",
+      "fields": {
+        "summary": "Synthetic QA ticket 4",
+        "status": {
+          "name": "In Progress"
+        },
+        "labels": [
+          "work-automation",
+          "synthetic"
+        ],
+        "description": "Work type: automation\nScenario: Synthetic scenario 4\nEnvironment: Sandbox\nTest data: SYN-QA-4\nWork completed: Ran the synthetic check and recorded evidence.\nLearning: Keep a reproducible check with the task.\nBlocker status: verified\nSystem: Gradle Doc Sync\nError: Required environment variable is missing: CONFLUENCE_URL\nCause: Launch shell did not inherit required configuration\nFix: Set the approved setting in the same PowerShell session, then rerun.\nVerification: n/a"
+      }
+    }
+  ]
+}
