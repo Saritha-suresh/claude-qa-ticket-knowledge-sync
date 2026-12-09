@@ -75,12 +75,27 @@ in the local run database.
   display time, and the stored data is not modified. Without a usable site URL the dashboard shows text, not a dead link.
 - Regression tests: `BrowserLinkRegressionTests` in `tests/test_hub.py` (6 tests). Test fixtures use synthetic
   identifiers only.
+- Run history: `runs.planned_cards` records what the plan intended to write, separate from `cards` (completed
+  actions). A failed write is stored as a `failed` run page. Status is `ok`, `partial` (some writes completed before the
+  failure) or `error` (none did). Messages state that earlier writes were not rolled back. Older databases are migrated
+  on their next writable open; planned count falls back to the completed count for old rows.
+- Read-only preview: `preview`, `demo`, sync planning and the dashboard open SQLite read-only (`mode=ro`) and never
+  create or migrate the database.
+- Failure handling: `apply_plan` records a known failure (`PublishError`, or `OSError` from the local sandbox) and stops
+  at the failing card. Other exceptions are programming errors and propagate unchanged.
+- Sandbox page files: a corrupt, non-UTF-8 or incomplete page file is reported as a sandbox failure (exit 5, one line,
+  no traceback). It stops planning before any write, so no run is recorded. The dashboard `/page/` route returns 500 for
+  the same file.
+- Local `sync` command: preview, then publish only after an explicit `y`; the plan is re-checked before writing
+  (`qa_hub/sync.py`).
 
 ### Test evidence (hub layer)
 | Command | Result |
 |---------|--------|
 | `python -m unittest discover -s tests` (repo) | 137 run, OK, 1 skipped (the existing symlink skip) |
 | Same, after extracting the rebuilt ZIP to a clean folder | 137 run: 136 passed, 1 skipped; demo script ran clean |
+| `python -m unittest discover -s tests -t .` (current, this branch) | 184 run, 183 passed, 1 skipped (IT-23 symlink, pre-existing) |
+| `tests/test_history.py` | 20 run, OK: first-write failure, failure after one success, OS error, programming-error propagation, corrupt sandbox page, read-only preview, older-database migration, dashboard `/page/` over HTTP |
 
 ### Live verification (Confluence test parent, synthetic KAN tickets)
 - **Run 1 (publish):** one Fix Card created under the Confluence test parent; both synthetic tickets linked.
@@ -90,7 +105,17 @@ in the local run database.
 - **Not done:** no new Confluence write for this addendum.
 - **Logged-in browser check: VERIFIED.** The Fix Card was opened in a logged-in Confluence browser session (the link produced by the dashboard fix). It shows the card title, both linked synthetic Jira tickets, the shared System and Cause, and the updated Verification on the second ticket. Live identifiers stay redacted.
 
+### Known limitations (qa_hub, after this change)
+- Live Confluence 409 conflicts and stale-version updates are not exercised offline; only fake transports and the
+  sandbox were run. The sandbox ignores the version it is given on update and can reuse a page id after a deletion
+  (`code-review.md`, QR-04 and QR-05).
+- A read failure during planning is not recorded in history, because no publish was attempted.
+- A changed cause at hub level, and the dashboard HTTP handler beyond the corrupt-page route, are not covered by tests.
+- No lock between concurrent publishes; a Ctrl+C during a write is not handled specially.
+- Earlier writes are not rolled back after a failure. A re-run converges.
+
 ### Open items before merge
 - Python 3.10 CI and the IT-23 symlink test (as listed above).
 - Logged-in browser check of the Fix Card link: done (see Live verification).
 - Decide whether the `qa_hub` live path ships in this PR or in a separate sandbox-approved PR.
+- The live `sync` publish has not been run; it needs approved live credentials and a parent page.

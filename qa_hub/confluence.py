@@ -34,6 +34,17 @@ def browser_url(url, web_base=None):
     return base + "/wiki" + (match.group("rest") or "")
 
 
+JIRA_GATEWAY = re.compile(r"^https://api\.atlassian\.com/ex/jira/", re.I)
+
+
+def jira_site_url(url):
+    """Browser site URL usable for /browse/<KEY> links, or None (missing, non-https or an API gateway)."""
+    base = (url or "").strip().rstrip("/")
+    if not base.startswith("https://") or JIRA_GATEWAY.match(base) or GATEWAY.match(base):
+        return None
+    return base
+
+
 class PublishError(Exception):
     pass
 
@@ -50,11 +61,19 @@ def page_title(card_id: str) -> str:
     return f"Fix Card {card_id}"
 
 
-def render_body(card, jira_base: str) -> str:
-    """Confluence storage-format body for one Fix Card. All ticket text is escaped."""
+def render_body(card, jira_base) -> str:
+    """Confluence storage-format body for one Fix Card. All ticket text is escaped.
+
+    jira_base must be the Jira *browser site* URL (never the API gateway). Without a usable one,
+    ticket keys are shown as plain text rather than as links a browser cannot open."""
     e = html.escape
+    site = jira_site_url(jira_base)
+
+    def ticket(key):
+        return f'<a href="{e(site)}/browse/{e(key)}">{e(key)}</a>' if site else e(key)
+
     rows = "".join(
-        f'<tr><td><a href="{e(jira_base.rstrip("/"))}/browse/{e(m.key)}">{e(m.key)}</a></td>'
+        f"<tr><td>{ticket(m.key)}</td>"
         f"<td>{e(m.fix)}</td><td>{e(m.verification)}</td></tr>" for m in card.members)
     flag = ("<p><strong>Needs Review:</strong> linked tickets record different fixes.</p>"
             if card.fixes_differ else "")
@@ -62,6 +81,25 @@ def render_body(card, jira_base: str) -> str:
             f"<h2>{e(card.error)}</h2><p><strong>System:</strong> {e(card.system)}<br/>"
             f"<strong>Cause:</strong> {e(card.cause)}</p>{flag}"
             f"<table><tr><th>Ticket</th><th>Fix</th><th>Verification</th></tr>{rows}</table>")
+
+
+PAGE_KEYS = ("id", "title", "body", "parent_id", "version")
+
+
+def load_sandbox_page(path):
+    """Read one sandbox page file at the adapter boundary.
+
+    An unreadable, non-JSON, non-UTF-8 or incomplete file is a known sandbox failure and becomes PublishError
+    (the CLI prints it and exits 5). Any other exception is a programming error and propagates unchanged."""
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:  # ValueError covers JSONDecodeError and UnicodeDecodeError
+        raise PublishError(f"sandbox page file is unreadable or not valid JSON: {path.name} "
+                           f"({type(exc).__name__})") from exc
+    if not isinstance(data, dict) or any(key not in data for key in PAGE_KEYS):
+        raise PublishError(f"sandbox page file is incomplete (missing {', '.join(PAGE_KEYS)}): {path.name}")
+    return data
 
 
 class LocalSandbox:
@@ -73,12 +111,12 @@ class LocalSandbox:
         self.parent_id = parent_id
 
     def _read(self, page_id):
-        return json.loads((self.dir / f"{page_id}.json").read_text(encoding="utf-8"))
+        return load_sandbox_page(self.dir / f"{page_id}.json")
 
     def find(self, title):
         if self.dir.is_dir():
             for path in sorted(self.dir.glob("*.json")):
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = load_sandbox_page(path)
                 if data["title"] == title and data["parent_id"] == self.parent_id:
                     return Page(data["id"], f"sandbox://{data['id']}", data["version"], title)
         return None

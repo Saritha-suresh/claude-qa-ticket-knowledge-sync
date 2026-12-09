@@ -9,3 +9,6 @@ demo-output/
 
 dist/
 hub-data/
+
+# Local, non-secret live-demo profile (credentials stay in environment variables)
+live-demo.local.json

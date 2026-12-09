@@ -59,3 +59,73 @@ unimplemented. Two items are only partly verifiable here (see "Unverified" below
 ## Decisions recorded
 
 User approved CR-01..CR-05 and amendment A2; NFR-02 left unchanged.
+
+---
+
+## Independent QA review of the qa_hub sync path (read-only subagent, then fixes)
+
+Scope: approval gate, same-card update, separate-card creation and dashboard history in `qa_hub/` and `tests/`.
+Method: one read-only review subagent (no edits, no Jira or Confluence calls, no server started, no publish). It read
+the code and tests and ran the offline unit tests. Its findings were checked by reading the code before any fix.
+This is the first independent read of the `qa_hub` layer; the `qa_sync` CRs above were written in the same session.
+
+### Reviewer findings and status
+
+| ID | Severity | File | Finding | Status |
+|----|----------|------|---------|--------|
+| QR-01 | High (misleading history) | `qa_hub/store.py`, `cli.py`, `sync.py` | On a failed publish `cards` was `len(partial results)`, so a 3-card publish that failed on the first write showed "0 card(s)" with no record of the 3 planned cards. No partial status existed. | Fixed. `planned_cards` is stored separately; `cards` counts completed actions only; a failed write is stored as a `failed` run page; status is `partial` when some writes completed, otherwise `error`. Tests: `tests/test_history.py` (first-write failure, failure after one success). |
+| QR-02 | Medium (unrecorded failures) | `qa_hub/hub.py`, `confluence.py` | Known failures were not all recorded: a local `OSError` escaped without a run record and with a traceback. | Fixed for write-step failures: `PublishError` and `OSError` from `apply_plan` are recorded. Other exceptions are programming errors and still propagate unchanged (test: `test_programming_errors_stay_visible_...`). Still open: a read failure during planning (`find`) is not recorded because no publish was attempted; this is deliberate. |
+| QR-03 | Medium (coverage) | `tests/` | No hub-level test for changed cause, 409 version conflict, stale update, non-`PublishError` failures, or the dashboard HTTP handler. | Partly fixed: first-write failure, failure after one success, `OSError`, programming-error propagation, and older-database migration are now tested. Open: changed cause at hub level, live 409 behaviour (needs a fake transport), and the `make_server` HTTP handler. |
+| QR-04 | Low (sandbox only) | `qa_hub/confluence.py` `LocalSandbox.update` | Ignores the version it was given, so a concurrent sandbox edit is not detected. Live updates send version+1 and rely on Confluence to reject conflicts. | Open, not changed (outside this fix's scope). |
+| QR-05 | Low (sandbox only, suspicion) | `qa_hub/confluence.py` `LocalSandbox.create` | Page id is `count+1`, so deleting an earlier page can make the next create overwrite an existing page file. Not reproduced. | Open, not changed (outside this fix's scope). |
+| QR-06 | Low (suspicion) | `qa_hub/dashboard.py` `/page/` route | Serves stored body without escaping. Safe only because `render_body` escapes ticket text. Not exploited. | Open, not changed. |
+| QR-07 | Low | `qa_hub/cli.py`, `demo.py` | Preview and demo opened the existing database through a writable `Store`, which runs schema statements and, on older databases, would migrate. | Fixed: preview, demo and sync planning open SQLite read-only (`mode=ro`) and never create or migrate. The dashboard also reads read-only. Test: `ReadOnlyPreviewTests`, including an older-schema database whose bytes must not change. |
+| QR-08 | Low | `qa_sync/grouping.py` | Card-id collision check uses `assert`, which `python -O` removes. | Open, not changed (outside this fix's scope). |
+
+Reviewer area verdicts (unchanged by the fixes): approval gate clean (no write without an explicit confirmed plan; the
+plan is re-checked before writing); same-card update clean (unchanged decided by body hash and page id; updates
+target the existing page at version+1); separate-card creation clean (card id from system, error and cause; an unfinished
+ticket creates nothing).
+
+### Checks run
+
+| Check | Result |
+|-------|--------|
+| Reviewer: `python -m unittest discover -s tests -t .` | 164 run, OK, 1 skipped |
+| Reviewer: `python -m unittest tests.test_sync` | 8 run, OK |
+| Reviewer: `python -m unittest tests.test_hub` | 31 run, OK |
+| Fix: `python -m unittest tests.test_history` | 12 run, OK |
+| Fix: full offline suite `python -m unittest discover -s tests -t .` | 176 run, OK, 1 skipped (IT-23 symlink, pre-existing) |
+
+Not run: live Jira or Confluence (out of scope), `python -O` behaviour, and the dashboard HTTP handler.
+The migration test was checked by reasoning against the old writable open, not by running the old code.
+
+### Follow-up: corrupt sandbox page files (second pass)
+
+- Reproduced before the fix: a truncated `P0001.json` made `publish` and `preview` exit 1 with a Python traceback from
+  `LocalSandbox.find` during planning.
+- Fix: `qa_hub/confluence.py` `load_sandbox_page` is the single adapter-boundary reader. An unreadable, non-UTF-8,
+  non-JSON or incomplete file becomes `PublishError` (exit 5, one line naming the file). Other exceptions still propagate.
+  The dashboard `/page/` route uses the same reader and returns 500 for a corrupt file.
+- Limitation kept on purpose: one corrupt page file stops planning for every card in that sandbox. It fails closed
+  rather than guessing which page is current.
+- Tests (`tests/test_history.py`, `CorruptSandboxPageTests`): truncated JSON on publish (exit 5, nothing written, no run
+  recorded) and on preview (no writes); incomplete object; non-object JSON; non-UTF-8 bytes; a corrupt file after a good
+  one; a programming error in the adapter still raises; the dashboard route over real HTTP returns 500 without a traceback.
+
+Status of the review findings after both passes:
+
+| ID | Status |
+|----|--------|
+| QR-01 card count on error runs | Fixed (planned vs completed; `failed` run page; `partial` status) |
+| QR-02 unrecorded failures | Fixed for write-step failures; read failures during planning are deliberately not recorded |
+| QR-03 coverage gaps | Partly fixed: first-write failure, failure after one success, OS error, programming errors, corrupt page file, older-database migration, `/page/` over HTTP. Open: changed cause at hub level, live 409, concurrent publishes |
+| QR-04 sandbox stale version | Open (sandbox only) |
+| QR-05 sandbox page id reuse | Open (sandbox only) |
+| QR-06 unescaped `/page/` body | Open (suspicion; escaping relies on `render_body`) |
+| QR-07 preview writes to SQLite | Fixed (read-only open; tests compare bytes, including an older-schema database) |
+| QR-08 `assert` in grouping | Open (stripped under `python -O`) |
+
+Checks, second pass: full offline suite `python -m unittest discover -s tests -t .`: 184 run, 183 passed, 1 skipped
+(IT-23, pre-existing). `tests/test_history.py`: 20 run, OK.
+

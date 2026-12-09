@@ -12,9 +12,10 @@ from pathlib import Path
 
 from qa_sync.intake import InputError
 
-from .confluence import LiveConfluence, LocalSandbox, PublishError, browser_url
-from .dashboard import make_server, render_dashboard
-from .hub import analyse, apply_plan, plan_sync
+from . import demo, sync
+from .confluence import LiveConfluence, LocalSandbox, PublishError, browser_url, jira_site_url
+from .dashboard import make_server, planned_of, render_dashboard
+from .hub import analyse, apply_plan, plan_sync, record_publish
 from .jira_source import LiveJiraReader, SourceError, load_issue_file
 from .store import Store
 
@@ -42,8 +43,16 @@ def parser() -> argparse.ArgumentParser:
         s.add_argument("--parent-id", help="approved Confluence parent page id (required with --live)")
         s.add_argument("--space", help="Confluence space key (required with --live)")
         s.add_argument("--web-url", help="browser site URL for page links (default: CONFLUENCE_WEB_URL or JIRA_BASE_URL)")
+        s.add_argument("--jira-web-url", help="Jira browser site URL for /browse/<KEY> links "
+                                              "(default: JIRA_WEB_URL, else the Confluence site URL)")
         if name == "publish":
             s.add_argument("--approve", action="store_true", help="explicit approval to write to the target")
+    dm = sub.add_parser("demo", help="read-only live preview from the local profile, then the dashboard")
+    dm.add_argument("--profile", default=demo.DEFAULT_PROFILE,
+                    help="non-secret local profile (gitignored; default live-demo.local.json)")
+    sy = sub.add_parser("sync", help="live preview from the local profile; publish only after an explicit y")
+    sy.add_argument("--profile", default=demo.DEFAULT_PROFILE,
+                    help="non-secret local profile (gitignored; default live-demo.local.json)")
     h = sub.add_parser("history")
     h.add_argument("--data-dir", default="hub-data")
     d = sub.add_parser("dashboard")
@@ -67,6 +76,18 @@ def _source(args):
         raise KeyError(", ".join(missing))
     reader = LiveJiraReader(env["JIRA_BASE_URL"], env["JIRA_EMAIL"], env["JIRA_API_TOKEN"])
     return reader.search(args.jql), f"jql: {args.jql}", env["JIRA_BASE_URL"]
+
+
+def _jira_web_base(args, api_base):
+    """Jira site URL for /browse/<KEY> links. JIRA_BASE_URL (used for API requests, possibly the
+    api.atlassian.com gateway) is only a last resort and is rejected if it is a gateway."""
+    for candidate in (getattr(args, "jira_web_url", None), os.environ.get("JIRA_WEB_URL"),
+                      os.environ.get("JIRA_BASE_URL") if not args.jira_json else None,
+                      _web_base(args) if not args.jira_json else None, api_base):
+        site = jira_site_url(candidate)
+        if site:
+            return site
+    return None
 
 
 def _web_base(args):
@@ -100,11 +121,16 @@ def _print_plan(analysis, items, target):
 
 def main(argv=None) -> int:
     args = parser().parse_args(argv)
+    if args.cmd == "sync":
+        return sync.run_sync(args.profile, os.environ, out, err, input)
+    if args.cmd == "demo":
+        return demo.run_demo(args.profile, os.environ, out, err)
     if args.cmd == "history":
         store = Store(Path(args.data_dir) / "hub.sqlite3") if (Path(args.data_dir) / "hub.sqlite3").exists() else None
         for r in (store.runs(50) if store else []):
             out(f"#{r['id']} {r['started_at']} {r['mode']} {r['target']} {r['status']} "
-                f"created={r['created']} updated={r['updated']} unchanged={r['unchanged']}")
+                f"planned={planned_of(r)} completed={r['cards']} created={r['created']} updated={r['updated']} "
+                f"unchanged={r['unchanged']}")
         return 0
     if args.cmd == "dashboard":
         Path(args.data_dir).mkdir(parents=True, exist_ok=True)
@@ -144,10 +170,13 @@ def main(argv=None) -> int:
     db = data_dir / "hub.sqlite3"
     if publishing and approved:
         data_dir.mkdir(parents=True, exist_ok=True)
-    store = Store(db if db.exists() or approved else ":memory:")
+    if approved:
+        store = Store(db)
+    else:  # preview: never create or migrate the database
+        store = Store(db, readonly=True) if db.exists() else Store(":memory:")
     try:
         try:
-            items = plan_sync(analysis, store, target, jira_base)
+            items = plan_sync(analysis, store, target, _jira_web_base(args, jira_base))
         except PublishError as exc:
             err(f"error: {exc}")
             return 5
@@ -161,13 +190,12 @@ def main(argv=None) -> int:
         try:
             results = apply_plan(items, target)
         except PublishError as exc:
-            partial = getattr(exc, "partial", [])
-            store.record_run(mode="publish", target=target.kind, source=source, status="error",
-                             tickets_read=analysis.tickets_read, results=partial, message=str(exc))
-            err(f"error: publish failed: {exc}. Re-run to converge; completed pages are recorded.")
+            record_publish(store, target_kind=target.kind, source=source, analysis=analysis, planned=len(items),
+                           error=exc)
+            err(f"error: publish failed: {exc}. Earlier writes were not rolled back; re-run to converge.")
             return 5
-        run_id = store.record_run(mode="publish", target=target.kind, source=source, status="ok",
-                                  tickets_read=analysis.tickets_read, results=results)
+        run_id = record_publish(store, target_kind=target.kind, source=source, analysis=analysis,
+                                planned=len(items), results=results)
         out(f"Recorded run #{run_id}.")
         for r in results:
             out(f"  {r['action']:<9} {r['card_id']} -> {(browser_url(r['page'].url, _web_base(args)) or r['page'].url) if r['page'] else '-'}")

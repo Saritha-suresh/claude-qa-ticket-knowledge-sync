@@ -1,4 +1,5 @@
 """QA Knowledge Hub tests: KAN-1 acceptance criteria 1-4, safety gates and live-adapter contracts (all offline)."""
+import io
 import json
 import os
 import subprocess
@@ -8,7 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 from qa_hub import cli
-from qa_hub.confluence import LiveConfluence, LocalSandbox, PublishError, browser_url, page_title
+from qa_hub.confluence import LiveConfluence, LocalSandbox, PublishError, browser_url, jira_site_url, page_title
+from qa_hub.confluence import render_body
 from qa_hub.dashboard import render_dashboard
 from qa_hub.hub import analyse
 from qa_hub.jira_source import LiveJiraReader, SourceError, issue_to_ticket, load_issue_file
@@ -291,6 +293,72 @@ class BrowserLinkRegressionTests(TempDirCase):
         text = target.read_text(encoding="utf-8")
         self.assertIn(f'href="{BROWSER_URL}"', text)
         self.assertNotIn("api.atlassian.com", text)
+
+
+JIRA_GATEWAY_URL = "https://api.atlassian.com/ex/jira/00000000-0000-4000-8000-000000000000"
+
+
+class JiraBrowseLinkRegressionTests(TempDirCase):
+    """Regression: /browse/<KEY> links used the Jira API gateway; requests keep it, links use the site."""
+
+    def _card(self):
+        analysis = analyse(load_issue_file(BEFORE), "t")
+        return next(iter(analysis.cards.values()))
+
+    def test_body_links_use_the_jira_site_not_the_gateway(self):
+        body = render_body(self._card(), SITE)
+        self.assertIn(f'href="{SITE}/browse/KAN-2"', body)
+        self.assertIn(f'href="{SITE}/browse/KAN-3"', body)
+        self.assertNotIn("api.atlassian.com", body)
+
+    def test_gateway_or_missing_site_gives_plain_keys_not_broken_links(self):
+        for base in (JIRA_GATEWAY_URL, None, "", "http://insecure.example"):
+            body = render_body(self._card(), base)
+            self.assertNotIn("<a ", body, base)
+            self.assertIn("KAN-2", body)
+        self.assertIsNone(jira_site_url(JIRA_GATEWAY_URL))
+
+    def test_cli_requests_use_gateway_and_both_links_use_sites(self):
+        fixture = self.make_dir() / "jira.json"
+        fixture.write_text(json.dumps({"issues": load_issue_file(BEFORE)}), encoding="utf-8")
+        data = self.make_dir() / "d"
+        captured = {}
+        conf_gateway = "https://api.atlassian.com/ex/confluence/00000000-0000-4000-8000-000000000000"
+
+        class FakeLive(LiveConfluence):
+            def __init__(self, *a, **kw):
+                kw["transport"] = self.fake
+                super().__init__(*a, **kw)
+
+            def fake(self, method, url, payload):
+                captured.setdefault("urls", []).append(url)
+                if method == "GET":
+                    return {"results": []}
+                captured["body"] = payload["body"]["storage"]["value"]
+                return {"id": "1234567", "title": "t", "version": {"number": 1},
+                        "_links": {"webui": "/spaces/SYNTH/pages/1234567/t"}}
+
+        class FakeReader:
+            def __init__(self, base, *a):
+                captured["jira_api_base"] = base
+
+            def search(self, jql):
+                return load_issue_file(BEFORE)
+
+        env = {"JIRA_BASE_URL": JIRA_GATEWAY_URL, "JIRA_EMAIL": "a", "JIRA_API_TOKEN": "t",
+               "CONFLUENCE_BASE_URL": conf_gateway, "CONFLUENCE_EMAIL": "a", "CONFLUENCE_API_TOKEN": "t"}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch.object(cli, "LiveJiraReader", FakeReader),                 mock.patch.object(cli, "LiveConfluence", FakeLive), mock.patch.object(cli.sys, "stdout", out):
+            code = cli.main(["publish", "--jql", "project = KAN", "--live", "--approve", "--space", "SYNTH",
+                             "--parent-id", "1", "--data-dir", str(data), "--web-url", SITE,
+                             "--jira-web-url", "https://jira.example.atlassian.net"])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(captured["jira_api_base"], JIRA_GATEWAY_URL)  # Jira API requests keep the gateway
+        self.assertTrue(all(u.startswith(conf_gateway) for u in captured["urls"]))
+        self.assertIn('href="https://jira.example.atlassian.net/browse/KAN-2"', captured["body"])
+        self.assertIn('href="https://jira.example.atlassian.net/browse/KAN-3"', captured["body"])
+        self.assertNotIn("api.atlassian.com", captured["body"])
+        self.assertIn(BROWSER_URL.split("/pages/")[0] + "/pages/1234567/t", out.getvalue())  # Confluence link
 
 
 class IsolationTests(unittest.TestCase):

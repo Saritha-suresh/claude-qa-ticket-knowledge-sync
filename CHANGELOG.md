@@ -2,6 +2,31 @@
 
 All notable changes to this project. Dates are 2026-12-07 unless stated. Based on commit `77c61b7`.
 
+## [qa_hub] - Unreleased (local branch, not pushed)
+
+### Added
+- `python -m qa_hub sync`: live preview, then publish only the previewed creates and updates after an explicit `y`.
+  The plan is re-checked before writing; a changed plan is shown again and asks again.
+- `python -m qa_hub demo`: read-only live preview from the gitignored local profile, then the dashboard on port 8766.
+- Run history: `planned_cards` stored separately from completed `cards`; `failed` run pages; `partial` and `error`
+  statuses with a message that says earlier writes were not rolled back.
+- Read-only SQLite access for preview, demo, sync planning and the dashboard.
+- Tests: `tests/test_history.py` (20), `tests/test_demo.py` (16), `tests/test_sync.py` (8).
+
+### Fixed
+- A corrupt, non-UTF-8 or incomplete sandbox page file exits 5 with one line naming the file, instead of a traceback.
+- Preview and demo no longer create or migrate the SQLite database.
+- A failed publish no longer records "0 card(s)" for a run that planned several cards.
+- Jira `/browse/<KEY>` links use the Jira browser site, not the API gateway.
+
+### Known limitations
+- Live 409 conflicts and concurrent publishes are not exercised offline; there is no lock.
+- Earlier writes are not rolled back after a failure; a re-run converges.
+- A read failure during planning is not recorded in history.
+- Sandbox: stale-version updates are not detected and page ids can be reused after deletion (QR-04, QR-05).
+
+Test counts at this entry: 184 run, 183 passed, 1 skipped (IT-23, pre-existing symlink skip).
+
 ## [0.1.0] - Unreleased (first reviewable version)
 
 ### Added
